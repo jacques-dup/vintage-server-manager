@@ -2,10 +2,8 @@
 """PID 1 for the Vintage Story container.
 
 Starts VintagestoryServer.dll with its stdin kept open, and serves a small
-manager on port 8790. A command from that page is one line written to the
-game's console. SIGTERM (docker compose stop) writes /stop, waits for the
-save, then exits. The manager port is published by Compose on the LAN
-address only; this process binds inside the container.
+manager on MANAGER_PORT (8790). A command from that page is one line written
+to the game's console. SIGTERM writes /stop, waits for the save, then exits.
 """
 
 import json
@@ -444,7 +442,7 @@ def login_blocked():
 
 def moddb_get(path):
     url = "https://mods.vintagestory.at" + path
-    req = urllib.request.Request(url, headers={"User-Agent": "homelab-vintagestory"})
+    req = urllib.request.Request(url, headers={"User-Agent": "vintage-server-manager"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.load(resp)
 
@@ -461,7 +459,7 @@ def download_mod(url, filename):
     MODS.mkdir(parents=True, exist_ok=True)
     partial = MODS / (filename + ".partial")
     opener = urllib.request.build_opener(_RedirectGuard)
-    req = urllib.request.Request(url, headers={"User-Agent": "homelab-vintagestory"})
+    req = urllib.request.Request(url, headers={"User-Agent": "vintage-server-manager"})
     written = 0
     try:
         with opener.open(req, timeout=120) as resp, partial.open("wb") as out:

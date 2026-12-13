@@ -1,0 +1,217 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Vintage Story version to bake in (for example 1.22.7)
+        required: true
+        type: string
+      channel:
+        description: Server channel
+        required: true
+        type: choice
+        options:
+          - stable
+          - unstable
+        default: stable
+      latest:
+        description: Also tag this image as latest
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  packages: write
+  attestations: write
+  id-token: write
+
+concurrency:
+  group: release-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve version
+        id: ver
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_CHANNEL: ${{ github.event.inputs.channel }}
+          INPUT_LATEST: ${{ github.event.inputs.latest }}
+        run: |
+          set -euo pipefail
+          suffix=""
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            vs="$INPUT_VERSION"
+            channel="$INPUT_CHANNEL"
+            latest="$INPUT_LATEST"
+            if [[ ! "$vs" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "version must look like 1.22.7" >&2
+              exit 1
+            fi
+            if [[ "$channel" != "stable" && "$channel" != "unstable" ]]; then
+              echo "channel must be stable or unstable" >&2
+              exit 1
+            fi
+            specific="$vs"
+          else
+            tag="${GITHUB_REF_NAME}"
+            if [[ ! "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-r[0-9]+)?$ ]]; then
+              echo "tag must look like v1.22.7 or v1.22.7-r2 (got ${tag})" >&2
+              exit 1
+            fi
+            vs="${BASH_REMATCH[1]}"
+            suffix="${BASH_REMATCH[2]}"
+            channel="stable"
+            latest="true"
+            specific="${vs}${suffix}"
+          fi
+          {
+            echo "vs_version=${vs}"
+            echo "channel=${channel}"
+            echo "latest=${latest}"
+            echo "specific=${specific}"
+            echo "tag_rules<<EOF"
+            echo "type=raw,value=${specific}"
+            if [ -n "$suffix" ]; then
+              echo "type=raw,value=${vs}"
+            fi
+            if [ "$latest" = "true" ]; then
+              echo "type=raw,value=latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Image names
+        id: names
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: |
+          set -euo pipefail
+          owner="$(echo "${GITHUB_REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')"
+          ghcr="ghcr.io/${owner}/vintage-server-manager"
+          hub=""
+          list="${ghcr}"
+          if [ -n "$DOCKERHUB_USERNAME" ]; then
+            hub="$(echo "$DOCKERHUB_USERNAME" | tr '[:upper:]' '[:lower:]')/vintage-server-manager"
+            list="${list}"$'\n'"${hub}"
+          fi
+          {
+            echo "ghcr=${ghcr}"
+            echo "hub=${hub}"
+            echo "list<<EOF"
+            printf '%s\n' "$list"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: ${{ vars.DOCKERHUB_USERNAME != '' }}
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.names.outputs.list }}
+          flavor: |
+            latest=false
+          tags: ${{ steps.ver.outputs.tag_rules }}
+          labels: |
+            org.opencontainers.image.title=vintage-server-manager
+            org.opencontainers.image.description=Vintage Story dedicated server and web manager
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.version=${{ steps.ver.outputs.specific }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64
+          build-args: |
+            VS_VERSION=${{ steps.ver.outputs.vs_version }}
+            VS_CHANNEL=${{ steps.ver.outputs.channel }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
+
+      - name: Make the GHCR package public
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          pkg="vintage-server-manager"
+          owner="${GITHUB_REPOSITORY%%/*}"
+          if gh api --method PATCH "/user/packages/container/${pkg}" -f visibility=public >/dev/null 2>&1; then
+            echo "GHCR package is public."
+          elif gh api --method PATCH "/orgs/${owner}/packages/container/${pkg}" -f visibility=public >/dev/null 2>&1; then
+            echo "GHCR package is public."
+          else
+            echo "::warning::Could not mark the GHCR package public. Open the package settings and set visibility to public, or pulls from other accounts will fail with 403."
+          fi
+
+      - name: GitHub Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VS: ${{ steps.ver.outputs.vs_version }}
+          SPECIFIC: ${{ steps.ver.outputs.specific }}
+          GHCR: ${{ steps.names.outputs.ghcr }}
+          HUB: ${{ steps.names.outputs.hub }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          vs = os.environ["VS"]
+          tag = os.environ["SPECIFIC"]
+          ghcr = os.environ["GHCR"]
+          hub = os.environ.get("HUB", "")
+          lines = [
+              f"Vintage Story dedicated server **{vs}**.",
+              "",
+              "```bash",
+              f"docker pull {ghcr}:{tag}",
+              "```",
+          ]
+          if hub:
+              lines += ["", "```bash", f"docker pull {hub}:{tag}", "```"]
+          lines += [
+              "",
+              "linux/amd64. Set `ADMIN_PASSWORD` and mount a volume on `/data`. Give the container at least 90 seconds to stop so the world can save.",
+          ]
+          with open("notes.md", "w", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" --json body --jq .body > body.txt 2>/dev/null; then
+            if [ -n "$(tr -d '[:space:]' < body.txt)" ]; then
+              echo "Release notes already set; leaving them."
+            else
+              gh release edit "$tag" --notes-file notes.md
+            fi
+          else
+            gh release create "$tag" --title "$tag" --notes-file notes.md
+          fi

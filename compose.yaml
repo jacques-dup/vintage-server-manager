@@ -1,6 +1,11 @@
-# This machine only. 127.0.0.1 keeps the game and the manager off the network.
-# The homelab stack is stacks/vintagestory (LAN address, /srv, 3g).
-# From this directory: docker compose up -d --build
+# Build and run from a checkout of this repository.
+# 127.0.0.1 keeps the game and the manager off the network.
+#   cp .env.example .env
+#   docker compose up -d --build
+#
+# The project name is part of the volume name
+# (vintagestory-local_vintagestory-data). Leave it so an existing world stays attached.
+# The README has a Compose example that pulls a published image.
 name: vintagestory-local
 
 services:
@@ -10,7 +15,7 @@ services:
       args:
         VS_VERSION: ${VS_VERSION:-1.22.7}
         VS_CHANNEL: ${VS_CHANNEL:-stable}
-    image: vintagestory:${VS_VERSION:-1.22.7}
+    image: ${IMAGE:-vintage-server-manager}:${VS_VERSION:-1.22.7}
     pull_policy: build
     container_name: vintagestory-local
     ports:
@@ -18,8 +23,8 @@ services:
       - "127.0.0.1:${GAME_PORT:-42420}:42420/udp"
       - "127.0.0.1:${MANAGER_PORT:-8790}:8790"
     volumes:
-      # Named volume, not a folder in the repo. Docker Desktop only shares a
-      # few host paths, and this repo lives on a disk it does not share.
+      # Named volume. Docker Desktop only shares a few host paths, so a bind
+      # mount of this checkout often fails.
       - vintagestory-data:/data
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}

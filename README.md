@@ -1,8 +1,112 @@
-# Vintage Story server image
+# vintage-server-manager
 
-The dedicated server and the manager, in one image. 
-`compose.yaml` here runs it on the machine you are
-sitting at, on `127.0.0.1` only.
+Vintage Story dedicated server and a web manager, in one image. Unofficial.
+A published tag already contains the dedicated server for that version. A
+build from this repository downloads it from Anego Studios. The wrapper here
+is MIT.
+
+The manager is one page for the console, mods, `serverconfig.json`, and the
+whitelist. The world lives in a volume at `/data`. The image is `linux/amd64`.
+The tag is the game version, and it has to match the client.
+
+## Run a published image
+
+```bash
+docker run -d --name vintage-server-manager \
+  --restart unless-stopped \
+  --stop-timeout 90 \
+  --memory 2g \
+  -p 127.0.0.1:42420:42420/tcp \
+  -p 127.0.0.1:42420:42420/udp \
+  -p 127.0.0.1:8790:8790 \
+  -e ADMIN_PASSWORD=change-me \
+  -e PLAYER_ADDRESS=127.0.0.1 \
+  -v vintagestory-data:/data \
+  ghcr.io/jacques-dup/vintage-server-manager:1.22.7
+```
+
+Manager:
+`http://127.0.0.1:8790`. Game, from this computer: `127.0.0.1:42420`.
+
+`127.0.0.1` keeps both ports off the LAN. To let other machines connect,
+publish the ports without that address and set `PLAYER_ADDRESS` to the host
+you tell players (an IP or a DNS name).
+
+`--stop-timeout 90` matters. On SIGTERM the process sends `/stop` and waits
+for the save. Docker's default 10 second stop kills the game first.
+
+`docker stop` and `docker compose stop` keep the volume. Removing the
+container keeps it too. `docker volume rm vintagestory-data` deletes the world.
+
+```yaml
+services:
+  vintagestory:
+    image: ghcr.io/jacques-dup/vintage-server-manager:1.22.7
+    restart: unless-stopped
+    stop_grace_period: 90s
+    mem_limit: 2g
+    ports:
+      - "127.0.0.1:42420:42420/tcp"
+      - "127.0.0.1:42420:42420/udp"
+      - "127.0.0.1:8790:8790"
+    volumes:
+      - vintagestory-data:/data
+    environment:
+      ADMIN_PASSWORD: change-me
+      PLAYER_ADDRESS: 127.0.0.1
+      PUBLISH_PORT: "42420"
+
+volumes:
+  vintagestory-data:
+```
+
+## Tags
+
+| Tag | Image contains |
+| --- | --- |
+| `1.22.7` | That Vintage Story server build. |
+| `latest` | The newest published release. |
+
+A Git tag `v1.22.7` builds that image and opens a GitHub Release whose notes
+have the `docker pull` line. `v1.22.7-r2` rebuilds the wrapper for the same
+server version and tags the image `1.22.7-r2` and `1.22.7`.
+
+## Ports
+
+| Container | Use |
+| --- | --- |
+| `42420/tcp`, `42420/udp` | Game. |
+| `8790/tcp` | Manager. |
+
+## Volume
+
+`/data` holds the world, `Mods/*.zip`, `serverconfig.json`, and the whitelist
+and ban lists. The entrypoint chowns that directory to `PUID:PGID` and then
+drops to that user.
+
+## Environment
+
+| Name | Default | Role |
+| --- | --- | --- |
+| `ADMIN_PASSWORD` | empty | Manager password. Empty: the manager returns 503 and refuses logins. |
+| `SERVER_PASSWORD` | empty | Join password, written into `serverconfig.json` the first time that file is created. |
+| `PUID` / `PGID` | `1000` / `1000` | User and group after `/data` is claimed. |
+| `TZ` | unset (UTC) | Passed through to the game. The image includes tzdata. |
+| `PLAYER_ADDRESS` | empty | Comma-separated hosts the manager shows to players. A port is added unless the value already has `:port`. |
+| `LAN_IP` | empty | One more host, shown the same way. |
+| `PUBLISH_PORT` | port from `serverconfig.json`, or `42420` | Port written next to those hosts. |
+| `MANAGER_PORT` | `8790` | Port the manager listens on inside the container. The published host port can differ. |
+
+`VS_VERSION` and `VS_CHANNEL` are build args. Changing them means a new
+image. `VS_CHANNEL` is `stable` or `unstable` (the index at
+`api.vintagestory.at`).
+
+## Build this repository
+
+`Dockerfile` is the image. `src/` is the manager and the script that downloads
+the server during build. `compose.yaml` builds and runs a checkout, on
+`127.0.0.1`, and keeps the Compose project name `vintagestory-local` so an
+existing volume stays attached.
 
 ```bash
 cp .env.example .env
@@ -10,13 +114,39 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Manager: `http://127.0.0.1:8790`. The page shows the address and port to give
-players. Here that is `127.0.0.1` plus `GAME_PORT`, because the port is
-published on this computer only. The homelab stack shows `LAN_IP:42420`, and
-`PLAYER_ADDRESS` adds a DNS name beside it. Game, from a client on this same
-computer: `127.0.0.1:42420`. The world is the Docker volume `vintagestory-data`. Stop
-with `docker compose stop` (that saves). `docker compose down` keeps the
-volume. `docker compose down -v` deletes the world.
+`docker compose stop` saves and stops. `docker compose down` keeps the volume.
+`docker compose down -v` deletes the world.
+
+```bash
+docker build -t vintage-server-manager:1.22.7 .
+docker build --build-arg VS_VERSION=1.22.8 -t vintage-server-manager:1.22.8 .
+```
+
+Pushes to `main` and pull requests build the image. A version tag publishes it.
+
+## Publish a version
+
+```bash
+git tag v1.22.7
+git push origin v1.22.7
+```
+
+The Release workflow builds `linux/amd64`, pushes
+`ghcr.io/jacques-dup/vintage-server-manager:1.22.7` and `:latest`, and creates the GitHub
+Release when that tag does not already have notes. The same tag pattern with
+`-r2` (`v1.22.7-r2`) republishes the wrapper.
+
+Docker Hub is included when the GitHub repository has a variable
+`DOCKERHUB_USERNAME` (Hub user or organization) and a secret
+`DOCKERHUB_TOKEN`. The Hub image is `<DOCKERHUB_USERNAME>/vintage-server-manager` with
+the same tags. With both unset, the workflow pushes to GHCR.
+
+The workflow tries to mark the GHCR package public. If that step warns, open
+the package under the repository's Packages tab and set the visibility to
+public. A private package answers other accounts with 403.
+
+Actions → Release → Run workflow builds a chosen version and channel without
+creating a Git tag. Use that for an unstable server build.
 
 ## Auth
 
@@ -52,7 +182,7 @@ JSON in and out. Request bodies are at most 100 KB. The game states are
 | Method | Path | Auth | What it does |
 | --- | --- | --- | --- |
 | GET | `/` | no | The manager page. |
-| GET | `/healthz` | no | `{"ok":true,"game":"<state>"}`. The homelab stack's health check calls this. It reports that the manager is answering and the current game state. `ready` on `/api/status` is the "players can join" flag. |
+| GET | `/healthz` | no | `{"ok":true,"game":"<state>"}`. Reports that the manager is answering and the current game state. `ready` on `/api/status` is the "players can join" flag. |
 | POST | `/login` | no | Body `{"password"}`. Sets `vsess` on success. |
 | POST | `/logout` | no | Clears `vsess`. |
 | GET | `/api/status` | yes | Game state, `ready` (the server has logged "Dedicated Server now running"), image version, installed zip count, whether a join password is set, `AdvertiseServer`, whitelist mode, the game port, and `players` (the address:port values the page tells you to send). |
@@ -72,4 +202,3 @@ JSON in and out. Request bodies are at most 100 KB. The game states are
 | POST | `/api/access` | yes | Body `{"list":"whitelist" or "banned","action":"add" or "remove","name","reason"}`. While the game is running this sends `/whitelist` or `/ban` / `/unban`. While it is stopped this edits `Playerdata/playerswhitelisted.json` or `playersbanned.json`. |
 
 Other status codes: `400` for a bad command, body, or download; `404` for an unknown route or a missing release or zip; `409` when that zip is already installed; `502` when the mod site fails.
-

@@ -1,0 +1,5 @@
+# Send the Dockerfile and src/ only. A later COPY . cannot pick up secrets.
+*
+!Dockerfile
+!src/
+!src/**
