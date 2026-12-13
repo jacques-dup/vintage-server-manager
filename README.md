@@ -9,6 +9,8 @@ The manager is one page for the console, mods, `serverconfig.json`, and the
 whitelist. The world lives in a volume at `/data`. The image is `linux/amd64`.
 The tag is the game version, and it has to match the client.
 
+![Manager page showing the running server, the console, and serverconfig.json](docs/manager.jpg)
+
 ## Run a published image
 
 ```bash
