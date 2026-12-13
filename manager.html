@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vintage Story</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #1c1915;
+    --muted: #5c564c;
+    --line: #d9d1c3;
+    --paper: #f6f1e8;
+    --card: #fffdf8;
+    --accent: #8a4b1f;
+    --ok: #2d6a4f;
+    --warn: #8a5a00;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 16px/1.45 "Segoe UI", system-ui, sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  header, main { max-width: 1100px; margin: 0 auto; padding: 1.25rem 1rem 2rem; }
+  header { padding-bottom: 0; }
+  h1 { font-size: 1.4rem; margin: 0 0 0.2rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 0.6rem; }
+  p, .hint { color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  button, input {
+    font: inherit;
+    color: var(--ink);
+  }
+  button, .primary {
+    background: var(--accent);
+    color: #fffdf8;
+    border: 0;
+    border-radius: 6px;
+    padding: 0.45rem 0.8rem;
+    cursor: pointer;
+  }
+  button.quiet {
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid var(--line);
+  }
+  button:disabled { opacity: 0.5; cursor: default; }
+  input[type="text"], input[type="password"] {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.45rem 0.6rem;
+    min-width: 0;
+  }
+  input[type="text"] { flex: 1; }
+  section {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 0.9rem;
+    margin-top: 0.9rem;
+  }
+  #console {
+    background: #1c1915;
+    color: #f3efe4;
+    font: 13px/1.4 ui-monospace, monospace;
+    height: 280px;
+    overflow: auto;
+    white-space: pre-wrap;
+    padding: 0.7rem;
+    border-radius: 8px;
+    margin: 0 0 0.6rem;
+  }
+  .pill {
+    display: inline-block;
+    border-radius: 999px;
+    padding: 0.1rem 0.55rem;
+    background: #efe6d6;
+    font-size: 0.85rem;
+  }
+  .pill.running { background: #d8efe3; color: var(--ok); }
+  .pill.stopped { background: #f3ddd6; color: #8a2b12; }
+  .mod, .release {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.8rem;
+    padding: 0.45rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .mod:first-child, .release:first-child { border-top: 0; }
+  .name { font-weight: 600; }
+  .meta { color: var(--muted); font-size: 0.9rem; }
+  #mod-browser {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.9rem;
+    align-items: start;
+    margin-top: 0.8rem;
+  }
+  .pane-col h3 { font-size: 0.95rem; margin: 0 0 0.35rem; }
+  .pane {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    min-height: 8rem;
+    max-height: 28rem;
+    overflow: auto;
+    padding: 0.35rem;
+  }
+  button.pick {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    color: var(--ink);
+    border: 0;
+    border-left: 3px solid transparent;
+    border-radius: 6px;
+    padding: 0.5rem 0.55rem;
+  }
+  button.pick .meta { font-weight: 400; }
+  button.pick:hover { background: #f3efe4; }
+  button.pick.selected,
+  button.pick.selected:hover {
+    background: #efe6d6;
+    border-left-color: var(--accent);
+  }
+  @media (max-width: 720px) {
+    #mod-browser { grid-template-columns: 1fr; }
+  }
+  #players code {
+    font: 0.95rem/1.3 ui-monospace, monospace;
+    background: #efe6d6;
+    padding: 0.05rem 0.35rem;
+    border-radius: 4px;
+  }
+  textarea {
+    width: 100%;
+    min-height: 16rem;
+    margin: 0 0 0.6rem;
+    font: 13px/1.4 ui-monospace, monospace;
+    color: #f3efe4;
+    background: #1c1915;
+    border: 0;
+    border-radius: 8px;
+    padding: 0.7rem;
+    resize: vertical;
+  }
+  #access-browser {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.9rem;
+    align-items: start;
+  }
+  @media (max-width: 720px) {
+    #access-browser { grid-template-columns: 1fr; }
+  }
+  #error { color: #8a2b12; min-height: 1.2em; }
+  #error.note { color: var(--muted); }
+  #login { max-width: 420px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Vintage Story</h1>
+  <p id="lede">Manager for this machine. Players connect to the game, not to this page.</p>
+</header>
+<main>
+  <section id="login">
+    <h2>Sign in</h2>
+    <form id="login-form" class="row">
+      <input id="password" type="password" autocomplete="current-password" placeholder="Manager password" required>
+      <button type="submit">Sign in</button>
+    </form>
+    <p id="login-error"></p>
+  </section>
+
+  <div id="app" class="hidden">
+    <section>
+      <div class="row">
+        <span id="state" class="pill">…</span>
+        <span id="version" class="meta"></span>
+        <span style="flex:1"></span>
+        <button type="button" class="quiet" id="logout">Sign out</button>
+      </div>
+      <p id="players"></p>
+      <p id="hint" class="hint"></p>
+      <div class="row">
+        <button type="button" id="start">Start</button>
+        <button type="button" class="quiet" id="stop">Save and stop</button>
+        <button type="button" class="quiet" id="backup">Backup</button>
+        <button type="button" class="quiet" id="restart">Restart game</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Console</h2>
+      <div id="console"></div>
+      <form id="command-form" class="row">
+        <input id="command" type="text" placeholder="/list clients" autocomplete="off" spellcheck="false">
+        <button type="submit">Send</button>
+      </form>
+      <p id="error"></p>
+    </section>
+
+    <section>
+      <h2>Server settings</h2>
+      <p id="config-hint" class="hint"></p>
+      <textarea id="config" spellcheck="false" autocomplete="off"></textarea>
+      <div class="row">
+        <button type="button" id="config-save">Save</button>
+        <button type="button" class="quiet" id="config-reload">Reload</button>
+        <input id="config-file" type="file" accept="application/json,.json">
+      </div>
+      <p id="config-msg" class="hint"></p>
+    </section>
+
+    <section>
+      <h2>Whitelist and bans</h2>
+      <p class="hint">While the game is running, add and remove go through its console. While it is stopped, the same buttons edit the lists in the world folder.</p>
+      <div id="access-browser">
+        <div class="pane-col">
+          <h3>Whitelist</h3>
+          <form id="whitelist-form" class="row">
+            <input id="whitelist-name" type="text" placeholder="Player name" autocomplete="off">
+            <button type="submit">Add</button>
+          </form>
+          <div id="whitelist" class="pane"></div>
+        </div>
+        <div class="pane-col">
+          <h3>Banned</h3>
+          <form id="banned-form" class="row">
+            <input id="banned-name" type="text" placeholder="Player name" autocomplete="off">
+            <input id="banned-reason" type="text" placeholder="Reason" autocomplete="off">
+            <button type="submit">Ban</button>
+          </form>
+          <div id="banned" class="pane"></div>
+        </div>
+      </div>
+      <p id="access-msg" class="hint"></p>
+    </section>
+
+    <section>
+      <h2>Installed mods</h2>
+      <div id="installed"></div>
+    </section>
+
+    <section>
+      <h2>Mod database</h2>
+      <form id="search-form" class="row">
+        <input id="query" type="text" placeholder="Search mods" autocomplete="off">
+        <button type="submit">Search</button>
+      </form>
+      <div id="mod-browser">
+        <div class="pane-col">
+          <h3>Results</h3>
+          <div id="results" class="pane"><p class="hint">Search for a mod.</p></div>
+        </div>
+        <div class="pane-col">
+          <h3 id="releases-title">Releases</h3>
+          <div id="releases" class="pane"><p class="hint">Select a mod.</p></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let cursor = 0;
+let stick = true;
+let knownVersion = "";
+let gameState = "";
+
+async function api(path, options) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || response.statusText);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function showError(error) {
+  const el = $("error");
+  el.classList.remove("note");
+  el.textContent = error && error.message ? error.message : "";
+}
+
+function setState(status) {
+  const pill = $("state");
+  pill.textContent = status.game || "unknown";
+  pill.className = "pill " + (status.game || "");
+  $("version").textContent = status.version ? "server " + status.version : "";
+  knownVersion = status.version || "";
+  const hints = [];
+  if (!status.password_set) hints.push("No game password yet. Set SERVER_PASSWORD and restart the container, or edit serverconfig.json.");
+  if (status.whitelist_mode === 0 || status.whitelist_mode === 2) {
+    hints.push("Whitelist is on. Send /whitelist add YourName before a player can join.");
+  }
+  if (status.game !== "running") hints.push("The game is not accepting players right now.");
+  $("hint").textContent = hints.join(" ");
+  setPlayers(status);
+  gameState = status.game || "";
+  $("config-save").disabled = gameState !== "stopped";
+  $("backup").disabled = gameState !== "running";
+}
+
+function setPlayers(status) {
+  const box = $("players");
+  const targets = Array.isArray(status.players) ? status.players.filter(Boolean) : [];
+  box.replaceChildren();
+  if (!targets.length) {
+    box.textContent = "No player address is set.";
+    return;
+  }
+  const loopback = targets.every((target) => {
+    const host = target.slice(0, target.lastIndexOf(":"));
+    return host === "127.0.0.1" || host === "localhost";
+  });
+  box.append(document.createTextNode(
+    loopback ? "A client on this computer connects to " : "Tell players to connect to "
+  ));
+  targets.forEach((target, i) => {
+    if (i) box.append(document.createTextNode(i === targets.length - 1 ? " or " : ", "));
+    const code = document.createElement("code");
+    code.textContent = target;
+    box.append(code);
+  });
+  box.append(document.createTextNode(
+    loopback ? ". This port is not open to other machines." : "."
+  ));
+}
+
+async function refreshInstalled() {
+  const data = await api("/api/mods/installed");
+  const box = $("installed");
+  box.replaceChildren();
+  if (!data.mods.length) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = "No mod zips yet.";
+    box.append(p);
+    return;
+  }
+  for (const mod of data.mods) {
+    const row = document.createElement("div");
+    row.className = "mod";
+    const name = document.createElement("div");
+    name.textContent = mod.filename;
+    const button = document.createElement("button");
+    button.className = "quiet";
+    button.type = "button";
+    button.textContent = "Remove";
+    button.addEventListener("click", async () => {
+      if (!confirm("Remove " + mod.filename + "? The game reloads mods on restart.")) return;
+      try {
+        await api("/api/mods/remove", { method: "POST", body: JSON.stringify({ filename: mod.filename }) });
+        showError(new Error("Removed. Restart the game to unload it."));
+        refreshInstalled();
+      } catch (error) { showError(error); }
+    });
+    row.append(name, button);
+    box.append(row);
+  }
+}
+
+function appendLog(lines) {
+  const box = $("console");
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  for (const line of lines) box.append(document.createTextNode(line + "\n"));
+  if (stick || nearBottom) box.scrollTop = box.scrollHeight;
+}
+
+async function poll() {
+  try {
+    const [status, log] = await Promise.all([
+      api("/api/status"),
+      api("/api/log?after=" + cursor),
+    ]);
+    setState(status);
+    cursor = log.cursor;
+    if (log.lines.length) appendLog(log.lines);
+  } catch (error) {
+    if (error.status === 401) {
+      $("app").classList.add("hidden");
+      $("login").classList.remove("hidden");
+      return;
+    }
+  }
+  setTimeout(poll, 1000);
+}
+
+$("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("login-error").textContent = "";
+  try {
+    await api("/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) });
+    $("password").value = "";
+    $("login").classList.add("hidden");
+    $("app").classList.remove("hidden");
+    cursor = 0;
+    $("console").textContent = "";
+    refreshInstalled();
+    refreshConfig();
+    refreshAccess();
+    poll();
+  } catch (error) {
+    $("login-error").textContent = error.message;
+  }
+});
+
+$("logout").addEventListener("click", async () => {
+  await api("/logout", { method: "POST", body: "{}" });
+  location.reload();
+});
+
+$("command-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const line = $("command").value.trim();
+  if (!line) return;
+  try {
+    await api("/api/command", { method: "POST", body: JSON.stringify({ line }) });
+    $("command").value = "";
+    showError(null);
+  } catch (error) { showError(error); }
+});
+
+$("backup").addEventListener("click", async () => {
+  try {
+    await api("/api/command", { method: "POST", body: JSON.stringify({ line: "/genbackup" }) });
+    $("error").classList.add("note");
+    $("error").textContent = "Backup requested. The game writes it into the data folder. The console shows when it finishes.";
+  } catch (error) { showError(error); }
+});
+
+for (const [id, path, message] of [
+  ["start", "/api/game/start", ""],
+  ["stop", "/api/game/stop", "Save and stop the game? The manager stays up."],
+  ["restart", "/api/game/restart", "Save and restart the game?"],
+]) {
+  $(id).addEventListener("click", async () => {
+    if (message && !confirm(message)) return;
+    try { await api(path, { method: "POST", body: "{}" }); showError(null); }
+    catch (error) { showError(error); }
+  });
+}
+
+$("console").addEventListener("scroll", () => {
+  const box = $("console");
+  stick = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+});
+
+function hint(text) {
+  const p = document.createElement("p");
+  p.className = "hint";
+  p.textContent = text;
+  return p;
+}
+
+function selectMod(mod, row) {
+  for (const el of $("results").querySelectorAll(".pick")) el.classList.remove("selected");
+  row.classList.add("selected");
+  showReleases(mod);
+}
+
+$("search-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("releases-title").textContent = "Releases";
+  $("releases").replaceChildren(hint("Select a mod."));
+  const box = $("results");
+  box.replaceChildren(hint("Searching…"));
+  try {
+    const data = await api("/api/mods/search?text=" + encodeURIComponent($("query").value.trim()));
+    box.replaceChildren();
+    if (!data.mods.length) {
+      box.append(hint("No mods matched."));
+      return;
+    }
+    let first = null;
+    for (const mod of data.mods) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "pick";
+      const title = document.createElement("div");
+      title.className = "name";
+      title.textContent = mod.name;
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = [mod.author, mod.side, mod.summary].filter(Boolean).join(" · ");
+      row.append(title, meta);
+      row.addEventListener("click", () => selectMod(mod, row));
+      box.append(row);
+      if (!first) first = { mod, row };
+    }
+    selectMod(first.mod, first.row);
+  } catch (error) {
+    box.replaceChildren(hint(error.message));
+    showError(error);
+  }
+});
+
+let releaseToken = 0;
+
+async function showReleases(mod) {
+  const token = ++releaseToken;
+  const box = $("releases");
+  $("releases-title").textContent = mod.name || "Releases";
+  box.replaceChildren(hint("Loading releases…"));
+  try {
+    const data = await api("/api/mods/detail?id=" + encodeURIComponent(mod.id));
+    if (token !== releaseToken) return;
+    $("releases-title").textContent = data.name || mod.name || "Releases";
+    box.replaceChildren();
+    if (!data.releases.length) {
+      box.append(hint("No releases listed."));
+      return;
+    }
+    for (const rel of data.releases) {
+      const row = document.createElement("div");
+      row.className = "release";
+      const text = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "name";
+      title.textContent = rel.modversion + " — " + rel.filename;
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const tags = (rel.tags || []).join(", ");
+      const fits = knownVersion && (rel.tags || []).includes(knownVersion);
+      meta.textContent = (fits ? "Matches this server. " : "Check the game versions. ") + tags;
+      text.append(title, meta);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Install";
+      button.addEventListener("click", async () => {
+        try {
+          await api("/api/mods/install", {
+            method: "POST",
+            body: JSON.stringify({ modid: mod.id, releaseid: rel.releaseid }),
+          });
+          showError(new Error("Installed. Restart the game to load it."));
+          refreshInstalled();
+        } catch (error) { showError(error); }
+      });
+      row.append(text, button);
+      box.append(row);
+    }
+  } catch (error) {
+    if (token !== releaseToken) return;
+    box.replaceChildren(hint(error.message));
+    showError(error);
+  }
+}
+
+function renderAccess(kind, entries) {
+  const box = $(kind);
+  box.replaceChildren();
+  if (!entries.length) {
+    box.append(hint(kind === "whitelist" ? "No one is whitelisted yet." : "No one is banned."));
+    return;
+  }
+  for (const entry of entries) {
+    const row = document.createElement("div");
+    row.className = "mod";
+    const text = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "name";
+    title.textContent = entry.name || entry.uid || "(unnamed)";
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = [entry.uid, entry.reason, entry.until].filter(Boolean).join(" · ");
+    text.append(title, meta);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quiet";
+    button.textContent = "Remove";
+    button.addEventListener("click", () => changeAccess(kind, "remove", entry.name || entry.uid, ""));
+    row.append(text, button);
+    box.append(row);
+  }
+}
+
+async function refreshConfig() {
+  const data = await api("/api/config");
+  if (document.activeElement !== $("config")) $("config").value = data.text;
+  $("config-save").disabled = !data.stopped;
+  $("config-hint").textContent = data.stopped
+    ? "serverconfig.json in the world folder, including the world playstyle under WorldConfig. Start the game after saving so it reads this file."
+    : "serverconfig.json. Stop the game before saving. It rewrites this file on exit and only reads it when it starts.";
+}
+
+async function refreshAccess() {
+  const data = await api("/api/access");
+  renderAccess("whitelist", data.whitelist);
+  renderAccess("banned", data.banned);
+}
+
+$("config-reload").addEventListener("click", () => {
+  $("config-msg").textContent = "";
+  refreshConfig().catch((error) => { $("config-msg").textContent = error.message; });
+});
+
+$("config-file").addEventListener("change", async () => {
+  const file = $("config-file").files && $("config-file").files[0];
+  $("config-file").value = "";
+  if (!file) return;
+  $("config").value = await file.text();
+  $("config").focus();
+  $("config-msg").textContent = "Loaded " + file.name + ". Save writes it once the game is stopped.";
+});
+
+$("config-save").addEventListener("click", async () => {
+  $("config-msg").textContent = "";
+  try {
+    const data = await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ text: $("config").value }),
+    });
+    $("config").value = data.text;
+    $("config-msg").textContent = "Saved. Start the game so it reads this file.";
+  } catch (error) {
+    $("config-msg").textContent = error.message;
+  }
+});
+
+async function changeAccess(kind, action, name, reason) {
+  $("access-msg").textContent = "";
+  try {
+    const data = await api("/api/access", {
+      method: "POST",
+      body: JSON.stringify({ list: kind, action, name, reason }),
+    });
+    if (data.sent) {
+      $("access-msg").textContent = "Sent " + data.sent + ". The console shows whether the game accepted it.";
+      setTimeout(() => refreshAccess().catch(() => {}), 1000);
+      return true;
+    }
+    await refreshAccess();
+    return true;
+  } catch (error) {
+    $("access-msg").textContent = error.message;
+    return false;
+  }
+}
+
+$("whitelist-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = $("whitelist-name").value.trim();
+  if (!name) return;
+  changeAccess("whitelist", "add", name, "").then((ok) => { if (ok) $("whitelist-name").value = ""; });
+});
+
+$("banned-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = $("banned-name").value.trim();
+  if (!name) return;
+  changeAccess("banned", "add", name, $("banned-reason").value.trim())
+    .then((ok) => { if (ok) { $("banned-name").value = ""; $("banned-reason").value = ""; } });
+});
+
+api("/api/status").then(() => {
+  $("login").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  refreshInstalled();
+  refreshConfig();
+  refreshAccess();
+  poll();
+}).catch(() => {});
+</script>
+</body>
+</html>

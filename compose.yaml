@@ -1,0 +1,38 @@
+# This machine only. 127.0.0.1 keeps the game and the manager off the network.
+# The homelab stack is stacks/vintagestory (LAN address, /srv, 3g).
+# From this directory: docker compose up -d --build
+name: vintagestory-local
+
+services:
+  vintagestory:
+    build:
+      context: .
+      args:
+        VS_VERSION: ${VS_VERSION:-1.22.7}
+        VS_CHANNEL: ${VS_CHANNEL:-stable}
+    image: vintagestory:${VS_VERSION:-1.22.7}
+    pull_policy: build
+    container_name: vintagestory-local
+    ports:
+      - "127.0.0.1:${GAME_PORT:-42420}:42420/tcp"
+      - "127.0.0.1:${GAME_PORT:-42420}:42420/udp"
+      - "127.0.0.1:${MANAGER_PORT:-8790}:8790"
+    volumes:
+      # Named volume, not a folder in the repo. Docker Desktop only shares a
+      # few host paths, and this repo lives on a disk it does not share.
+      - vintagestory-data:/data
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      SERVER_PASSWORD: ${SERVER_PASSWORD:-}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Africa/Johannesburg}
+      # Address shown on the manager. This port is published on 127.0.0.1 only.
+      PLAYER_ADDRESS: ${PLAYER_ADDRESS:-127.0.0.1}
+      PUBLISH_PORT: ${GAME_PORT:-42420}
+    mem_limit: 2g
+    restart: "no"
+    stop_grace_period: 90s
+
+volumes:
+  vintagestory-data:
